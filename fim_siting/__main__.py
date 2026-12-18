@@ -17,6 +17,7 @@ def main():
     source.add_argument("--input", type=Path, help="project-supplied NPZ")
     parser.add_argument("--mode", choices=("screened", "exhaustive", "coverage", "enum-coverage"),
                         default="screened")
+    parser.add_argument("--backend", choices=("numpy", "cpp"), default="numpy")
     parser.add_argument("--max-add", type=int, required=True)
     parser.add_argument("--limit-m", type=float, default=2500.)
     parser.add_argument("--seeds", type=int, nargs="+", default=DESIGN_SEEDS)
@@ -39,7 +40,7 @@ def main():
         else:
             result = solve(case, mode=args.mode, max_add=args.max_add,
                            max_walk_m=args.limit_m, seeds=args.seeds,
-                           include_runs=bool(args.output))
+                           include_runs=bool(args.output), backend=args.backend)
         result["source"] = "synthetic" if args.demo else "user_input"
         result["python"] = platform.python_version()
         result["numpy"] = np.__version__

@@ -2,11 +2,11 @@
 
 给定常开的原有避难所、候选场所、容量、楼栋需求和路网距离，寻找使**每个指定随机种子下全部需求均获安置**的最少新增场所，并返回该数量下的全部可行组合。默认累计步行上限为 2,500 米，包括满员后的改选路程。
 
-**English abstract.** This reference implementation finds every minimum-cardinality shelter expansion that accommodates the entire fixed demand for each prescribed simulation seed. Necessary coverage and maximum-flow tests prune infeasible layouts. A static preference model only orders the survivors. A layout-specific flood-induced mobility (FIM) simulation and time-ordered admission process verify each survivor, including cumulative walking distance after rejection. The distribution contains synthetic inputs only.
+**English abstract.** This reference implementation finds every minimum-cardinality shelter expansion that accommodates the entire fixed demand for each prescribed simulation seed. Necessary coverage and maximum-flow tests prune infeasible layouts. A static preference model only orders the survivors. A layout-specific flood-induced mobility (FIM) simulation and time-ordered admission process verify each survivor, including cumulative walking distance after rejection. The distribution contains synthetic inputs only. The default NumPy backend and optional C++17 movement kernel share the same random stream, admission rules and search logic.
 
 ## 运行示例
 
-在包含本文件的目录中执行。使用 Python 3.10 或更高版本，运行时仅依赖 NumPy。建议使用独立虚拟环境。
+在包含本文件的目录中执行。使用 Python 3.10 或更高版本，默认仅依赖 NumPy。建议使用独立虚拟环境。
 
 ```bash
 python -m pip install -r requirements.txt
@@ -29,6 +29,44 @@ python -m unittest discover -s tests -v
 | 65 处候选，覆盖审计 | 逐一核对 722,866 组 | 0 | 其中 4 处层共 677,040 组，4 组覆盖全部起点 |
 
 65 处示例在已服务地区增加了 59 个备选位置，用来检查组合计数。上述结果仅描述合成算例，不包含任何城市实测记录。
+
+## 可选 C++17 加速
+
+默认使用 `--backend numpy`，无需编译。macOS 或 Linux 上可用支持 C++17 的 Clang 或 GCC 编译[网格移动内核](fim_siting/terminal.cpp)。下面的第一条命令在本地显式构建，其余命令不会自动编译或下载文件。
+
+```bash
+python -m fim_siting.native --build
+python -m fim_siting --demo 65 --max-add 4 --mode screened --backend cpp
+python -m fim_siting --demo 65 --max-add 4 --mode enum-coverage --backend cpp
+python -m unittest discover -s tests -v
+```
+
+默认编译器为 `c++`，可将环境变量 `CXX` 设为编译器程序路径。动态库仅生成在本地 `fim_siting/_build/`，源码更新后需要重新构建。未构建时测试会跳过可选后端的 4 项核验。
+
+C++ 内核只计算终止流。网格尺寸取自输入，开放场所评分、随机序列、偏好映射、动态安置及求解逻辑与 NumPy 版共用。若多个目标的评分和距离均并列，当前终止流调用从同一种子以 NumPy 重新计算，次数记为 `numpy_fallbacks`。完整测试在合成算例上逐条比较两个后端、两种搜索方式所得的 20 条模拟记录。
+
+同机对照应固定计算后端、线程数、输入和种子，在同一进程中预热后交替运行两种搜索方式，分别记录各轮 `elapsed_s`。下例在合成数据上核对解及逐次结果，并汇总六轮时间。运行前先完成构建。若改用默认后端，将 `backend` 改为 `"numpy"`。合成数据计时仅用于检查运行过程，不能推算其他地区的性能。
+
+```python
+from statistics import mean
+from fim_siting import solve
+from fim_siting.demo import synthetic
+
+case, backend = synthetic(65), "cpp"
+modes = ("enum-coverage", "screened")
+times = {mode: [] for mode in modes}
+solve(case, max_add=4, backend=backend)
+reference = None
+for i in range(6):
+    for mode in (modes if i % 2 == 0 else modes[::-1]):
+        result = solve(case, max_add=4, mode=mode, backend=backend)
+        rows = {tuple(x["added"]): x["runs"] for x in result["evaluated"]}
+        if reference is None:
+            reference = (result["solutions"], rows)
+        assert (result["solutions"], rows) == reference
+        times[mode].append(result["elapsed_s"])
+print({mode: mean(values) for mode, values in times.items()})
+```
 
 ## 方法与最少性依据
 
@@ -93,4 +131,4 @@ python -m fim_siting --input example.npz --max-add 4 --limit-m 2500 --seeds 501 
 
 移动机制参考 Tang J., Lyu W., Zhao P. 等的 [Human mobility dynamics for cost-effective flood emergency resource allocation](https://doi.org/10.1038/s41893-026-01886-9)，*Nature Sustainability* **9**, 1569–1581 (2026)。原研究资料见 [PKU-FIM](https://github.com/WeiLyu59/PKU-FIM)。
 
-本目录为本课题的独立 Python 实现，按上述规则重建移动机制，并加入场所映射、动态安置和新增选址求解。未打包上游源码、私有地理数据或原始人员记录。
+本目录为本课题的独立 Python 和 C++ 实现，按上述规则重建移动机制，并加入场所映射、动态安置和新增选址求解。未打包上游源码、私有地理数据或原始人员记录。

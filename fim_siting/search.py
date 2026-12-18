@@ -122,9 +122,16 @@ def _covered_layouts(pool, original_reach, extra_reach):
 
 
 def solve(case: Case, *, mode="screened", seeds=DESIGN_SEEDS,
-          max_add=None, max_walk_m=2500., include_runs=True):
+          max_add=None, max_walk_m=2500., include_runs=True, backend="numpy"):
     """Finish every layout at the first successful level. Return every minimizer."""
     started = perf_counter()
+    if backend == "numpy":
+        engine_class = Mobility
+    elif backend == "cpp":
+        from .native import NativeMobility
+        engine_class = NativeMobility
+    else:
+        raise ValueError("backend must be numpy or cpp")
     if mode not in ("screened", "exhaustive", "enum-coverage"):
         raise ValueError("mode must be screened, exhaustive or enum-coverage")
     seeds = tuple(seeds)
@@ -182,7 +189,7 @@ def solve(case: Case, *, mode="screened", seeds=DESIGN_SEEDS,
                 if capacity_bound(case.demand, layout.capacity, layout.eligible) < target:
                     continue
                 if baseline is None:
-                    engine = Mobility(case)
+                    engine = engine_class(case)
                     baseline = np.zeros((case.population.size,)*2)
                     for seed in seeds:
                         baseline += engine.terminal(original, seed)
@@ -199,7 +206,7 @@ def solve(case: Case, *, mode="screened", seeds=DESIGN_SEEDS,
         for subset, score, rank in ordered:
             count += 1
             if engine is None:
-                engine = Mobility(case)
+                engine = engine_class(case)
             layout = Layout(case, original+subset, max_walk_m)
             runs = []
             for seed in seeds:
@@ -238,6 +245,7 @@ def solve(case: Case, *, mode="screened", seeds=DESIGN_SEEDS,
               "infeasible" if no_route or max_add == len(candidates)
               else "no_solution_through_limit")
     return {"mode": mode, "status": status, "seeds": list(seeds),
+            "backend": backend, "numpy_fallbacks": getattr(engine, "fallbacks", 0),
             "max_walk_m": float(max_walk_m), "demand": target,
             "existing": names(original), "candidate_count": len(candidates),
             "through": levels[-1]["added"], "minimum_additions": minimum,
